@@ -13,6 +13,7 @@ INTERNAL_API_URL = os.getenv(
 MAX_REQUEST_BYTES = 5 * 1024 * 1024
 PUBLIC_ROUTES = {
     "/api/tools/search-knowledge",
+    "/api/tools/inbound-demo/search-knowledge",
     "/api/tools/schedule-appointment",
     "/api/webhooks/elevenlabs/post-call",
 }
@@ -66,6 +67,11 @@ def health() -> dict[str, bool]:
 @public_app.post("/api/tools/search-knowledge")
 async def search_knowledge(request: Request) -> Response:
     return await forward_request("/api/tools/search-knowledge", request)
+
+
+@public_app.post("/api/tools/inbound-demo/search-knowledge")
+async def search_inbound_demo_knowledge(request: Request) -> Response:
+    return await forward_request("/api/tools/inbound-demo/search-knowledge", request)
 
 
 @public_app.post("/api/tools/schedule-appointment")

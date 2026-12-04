@@ -133,16 +133,17 @@ import {
   reviewCommercialAccessRequest,
 } from "./api";
 import "./styles.css";
+import { InboundDemo } from "./InboundDemo";
 
 type RetrievalQuery = {
   id: number;
   text: string;
 };
 
-type AppView = "demo" | "config" | "users" | "tenants" | "usage";
+type AppView = "demo" | "config" | "users" | "tenants" | "usage" | "inbound-demo";
 type MainTab = "centralino-entrata" | "centralino-uscita" | "presentazione";
 type VoiceContext = MainTab;
-type NavigationPage = MainTab | "config" | "users" | "tenants" | "usage";
+type NavigationPage = MainTab | "config" | "users" | "tenants" | "usage" | "inbound-demo";
 type OutboundSection = "operations" | "test" | "sources" | "appointments" | "events";
 type EmbeddedPresentationState = "idle" | "logged-in" | "pdf-selected" | "active";
 
@@ -176,7 +177,7 @@ function postEmbeddedPresentationState(state: EmbeddedPresentationState, details
 
 function navigationPageFromHash(): NavigationPage {
   const page = window.location.hash.replace(/^#/, "");
-  return page === "centralino-uscita" || page === "presentazione" || page === "config" || page === "users" || page === "tenants" || page === "usage"
+  return page === "inbound-demo" || page === "centralino-uscita" || page === "presentazione" || page === "config" || page === "users" || page === "tenants" || page === "usage"
     ? page
     : "centralino-entrata";
 }
@@ -189,6 +190,7 @@ function firstAllowedPage(user: AuthUser): NavigationPage {
 }
 
 function canAccessPage(user: AuthUser, page: NavigationPage) {
+  if (page === "inbound-demo") return user.can_inbound;
   if (page === "centralino-entrata") return user.can_inbound;
   if (page === "centralino-uscita") return user.can_outbound;
   if (page === "presentazione") return user.can_presentation;
@@ -349,7 +351,7 @@ function App({ currentUser, onLogout }: { currentUser: AuthUser; onLogout: () =>
     ? navigationPageFromHash()
     : firstAllowedPage(currentUser);
   const [appView, setAppView] = useState<AppView>(() =>
-    initialPage === "config" ? "config" : initialPage === "users" ? "users" : initialPage === "tenants" ? "tenants" : initialPage === "usage" ? "usage" : "demo",
+    initialPage === "inbound-demo" ? "inbound-demo" : initialPage === "config" ? "config" : initialPage === "users" ? "users" : initialPage === "tenants" ? "tenants" : initialPage === "usage" ? "usage" : "demo",
   );
   const [elevenLabsConfig, setElevenLabsConfig] = useState<ElevenLabsConfig>({
     api_key: "",
@@ -895,7 +897,7 @@ function Shell({
 }: ShellProps) {
   const [mainTab, setMainTab] = useState<MainTab>(() => {
     const page = navigationPageFromHash();
-    return page === "config" || page === "users" || page === "tenants" || page === "usage" ? firstAllowedPage(currentUser) as MainTab : page;
+    return page === "inbound-demo" || page === "config" || page === "users" || page === "tenants" || page === "usage" ? firstAllowedPage(currentUser) as MainTab : page;
   });
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
@@ -946,8 +948,9 @@ function Shell({
     elevenLabsConfig.presentation_agent_id,
   ]);
 
-  const activePage: NavigationPage = appView === "config" ? "config" : appView === "users" ? "users" : appView === "tenants" ? "tenants" : appView === "usage" ? "usage" : mainTab;
+  const activePage: NavigationPage = appView === "inbound-demo" ? "inbound-demo" : appView === "config" ? "config" : appView === "users" ? "users" : appView === "tenants" ? "tenants" : appView === "usage" ? "usage" : mainTab;
   const pageDetails =
+    activePage === "inbound-demo" ? { eyebrow: "Demo", title: "Demo inbound", description: "Chiamate in entrata e richiamate" } :
     activePage === "centralino-entrata"
       ? { eyebrow: "Centralino", title: "Chiamate in entrata", description: "Gestione agente, fonti e appuntamenti" }
       : activePage === "centralino-uscita"
@@ -964,7 +967,9 @@ function Shell({
 
   const navigateTo = (page: NavigationPage) => {
     if (!canAccessPage(currentUser, page)) return;
-    if (page === "config") {
+    if (page === "inbound-demo") {
+      onAppViewChange("inbound-demo");
+    } else if (page === "config") {
       onAppViewChange("config");
     } else if (page === "users") {
       onAppViewChange("users");
@@ -987,7 +992,9 @@ function Shell({
         navigateTo(firstAllowedPage(currentUser));
         return;
       }
-      if (page === "config") {
+      if (page === "inbound-demo") {
+        onAppViewChange("inbound-demo");
+      } else if (page === "config") {
         onAppViewChange("config");
       } else if (page === "users") {
         onAppViewChange("users");
@@ -1029,6 +1036,7 @@ function Shell({
           {currentUser.can_inbound && <button className={activePage === "centralino-entrata" ? "active" : ""} type="button" onClick={() => navigateTo("centralino-entrata")}>
             <PhoneIncoming size={18} /><span>Centralino Entrata</span>
           </button>}
+          {currentUser.can_inbound && <button className={activePage === "inbound-demo" ? "active" : ""} type="button" onClick={() => navigateTo("inbound-demo")}><PhoneCall size={18} /><span>Demo inbound</span></button>}
           {currentUser.can_outbound && <button className={activePage === "centralino-uscita" ? "active" : ""} type="button" onClick={() => navigateTo("centralino-uscita")}>
             <PhoneOutgoing size={18} /><span>Centralino Uscita</span>
           </button>}
@@ -1118,6 +1126,8 @@ function Shell({
           <UsersPage currentUser={currentUser} onSetError={onSetError} />
         ) : appView === "tenants" ? (
           <TenantsPage currentUser={currentUser} onSetError={onSetError} />
+        ) : appView === "inbound-demo" ? (
+          <InboundDemo user={currentUser} agents={elevenLabsConfig.agents} tree={knowledgeTree} />
         ) : appView === "usage" ? (
           <UsagePage currentUser={currentUser} onSetError={onSetError} />
         ) : (

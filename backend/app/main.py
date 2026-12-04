@@ -387,6 +387,14 @@ class UsageReport(BaseModel):
     pages: int
 
 
+class InboundDemoConfig(BaseModel):
+    number: str = Field(pattern=r"^\+[1-9][0-9]{6,14}$")
+    agent_id: str = Field(min_length=1, max_length=180)
+    source: str = Field(min_length=1, max_length=260)
+    transport: str = Field(default="tls", pattern="^(tls|tcp)$")
+    authentication: str = Field(default="acl", pattern="^(acl|digest)$")
+
+
 class ToolKnowledgeIn(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
     limit: int = Field(default=4, ge=1, le=6)
@@ -908,6 +916,20 @@ def ensure_storage() -> None:
         if "is_superadmin" not in user_columns:
             conn.execute("ALTER TABLE users ADD COLUMN is_superadmin INTEGER NOT NULL DEFAULT 0")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_users_tenant_id ON users (tenant_id)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS inbound_demo_configs (
+                tenant_id INTEGER PRIMARY KEY, number TEXT NOT NULL, agent_id TEXT NOT NULL,
+                source TEXT NOT NULL, transport TEXT NOT NULL, authentication TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS inbound_demo_calls (
+                tenant_id INTEGER NOT NULL, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL,
+                caller TEXT, outcome TEXT NOT NULL, completed_at TEXT NOT NULL,
+                callback_status TEXT NOT NULL DEFAULT 'none', simulated INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (tenant_id, conversation_id)
+            )
+        """)
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS tenant_configs (
@@ -4697,17 +4719,106 @@ def delete_outbound_contact(contact_id: int) -> dict[str, int]:
     return {"deleted": cursor.rowcount}
 
 
+def inbound_demo_config() -> dict[str, Any] | None:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT * FROM inbound_demo_configs WHERE tenant_id = ?", (tenant_id(),)).fetchone()
+    return dict(row) if row else None
+
+
+def ensure_demo_access(request: Request) -> None:
+    if not request_user(request).can_inbound:
+        raise HTTPException(status_code=403, detail="Demo inbound non autorizzata")
+
+
+@app.get("/api/inbound-demo")
+def get_inbound_demo(request: Request) -> dict[str, Any]:
+    ensure_demo_access(request)
+    config = inbound_demo_config()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        calls = conn.execute("""
+            SELECT * FROM inbound_demo_calls WHERE tenant_id = ?
+            ORDER BY (callback_status = 'pending') DESC, completed_at DESC LIMIT 100
+        """, (tenant_id(),)).fetchall()
+    return {"config": config, "calls": [dict(row) for row in calls]}
+
+
+@app.put("/api/inbound-demo")
+def put_inbound_demo(payload: InboundDemoConfig, request: Request) -> dict[str, Any]:
+    ensure_admin(request_user(request))
+    if not payload.source.startswith("document:"):
+        raise HTTPException(status_code=400, detail="Seleziona un singolo documento")
+    ensure_known_source(payload.source)
+    if payload.agent_id not in {agent.agent_id for agent in list_elevenlabs_agents() if agent.is_active}:
+        raise HTTPException(status_code=400, detail="Agente demo non configurato")
+    config = get_elevenlabs_config_payload()
+    if payload.agent_id in {config.inbound_agent_id, config.outbound_agent_id, config.presentation_agent_id}:
+        raise HTTPException(status_code=400, detail="Usa un agente dedicato alla demo")
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("""
+            INSERT INTO inbound_demo_configs VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(tenant_id) DO UPDATE SET number = excluded.number, agent_id = excluded.agent_id,
+                source = excluded.source, transport = excluded.transport, authentication = excluded.authentication
+        """, (tenant_id(), payload.number, payload.agent_id, payload.source, payload.transport, payload.authentication))
+    return get_inbound_demo(request)
+
+
+@app.put("/api/inbound-demo/calls/{conversation_id}/callback/{action}")
+def update_inbound_demo_callback(conversation_id: str, action: str, request: Request) -> dict[str, Any]:
+    ensure_demo_access(request)
+    if action not in {"simulate", "complete"}:
+        raise HTTPException(status_code=400, detail="Azione non valida")
+    before, after = ("none", "pending") if action == "simulate" else ("pending", "done")
+    with sqlite3.connect(DB_PATH) as conn:
+        updated = conn.execute("""
+            UPDATE inbound_demo_calls SET callback_status = ?, simulated = 1
+            WHERE tenant_id = ? AND conversation_id = ? AND callback_status = ?
+              AND caller IS NOT NULL AND outcome = 'completed'
+        """, (after, tenant_id(), conversation_id, before)).rowcount
+        if not updated:
+            raise HTTPException(status_code=409, detail="Richiamata non disponibile")
+    return get_inbound_demo(request)
+
+
+def save_inbound_demo_call(conversation_id: str, data: dict[str, Any], event_type: str, now: str) -> None:
+    metadata = data.get("metadata") or {}
+    phone = metadata.get("phone_call") or {}
+    variables = (data.get("conversation_initiation_client_data") or {}).get("dynamic_variables") or {}
+    caller = phone.get("external_number") or phone.get("from_number") or variables.get("system__caller_id")
+    caller = caller if isinstance(caller, str) and re.fullmatch(r"\+?[0-9]{7,15}", caller) else None
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("""
+            INSERT INTO inbound_demo_calls (tenant_id, conversation_id, agent_id, caller, outcome, completed_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(tenant_id, conversation_id) DO NOTHING
+        """, (tenant_id(), conversation_id, data["agent_id"], caller,
+              "failed" if event_type == "call_initiation_failure" or data.get("status") == "failed" else "completed", now))
+
+
 @app.post("/api/tools/search-knowledge")
+@app.post("/api/tools/inbound-demo/search-knowledge")
 def tool_search_knowledge(
     payload: ToolKnowledgeIn,
+    request: Request,
     x_jk_automa_key: str | None = Header(default=None, alias="X-JK-Automa-Key"),
 ) -> dict[str, Any]:
     require_tool_secret(x_jk_automa_key)
-    source = resolve_tool_source(
-        payload.conversation_id,
-        payload.agent_id,
-        payload.knowledge_source,
-    )
+    demo = inbound_demo_config()
+    if request.url.path == "/api/tools/inbound-demo/search-knowledge" and (
+        not demo or payload.agent_id != demo["agent_id"]
+    ):
+        raise HTTPException(status_code=403, detail="Agente demo non autorizzato")
+    if demo and payload.agent_id == demo["agent_id"]:
+        source = demo["source"]
+        if not resolve_scope_sources(source):
+            return {"success": True, "message": "Fonte della demo non disponibile.", "results": []}
+    else:
+        source = resolve_tool_source(
+            payload.conversation_id,
+            payload.agent_id,
+            payload.knowledge_source,
+        )
     results = search_vector_chunks(payload.query.strip(), payload.limit, source)
     if not results:
         return {
@@ -4814,6 +4925,10 @@ async def receive_elevenlabs_post_call(request: Request) -> dict[str, str]:
     phone, metadata_call_sid = webhook_phone_details(data)
     call_sid = data.get("call_sid") or metadata_call_sid
     agent_id = str(data.get("agent_id") or "unknown")
+    demo = inbound_demo_config()
+    if demo and agent_id == demo["agent_id"]:
+        save_inbound_demo_call(str(conversation_id), data, event_type, now)
+        return {"status": "ok"}
     agent_name = str(data.get("agent_name") or "Chiamata ElevenLabs")
     transcript = data.get("transcript")
     transcript_text = transcript_to_text(transcript)

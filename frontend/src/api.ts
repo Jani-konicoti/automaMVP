@@ -318,7 +318,7 @@ export type CommercialAccessRequestStatus = {
   reviewed_at?: string | null;
 };
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+export async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const embeddedPresentation = window.location.pathname.replace(/\/$/, "") === "/presentazione-cpeople";
   const selectedTenant = embeddedPresentation ? "1" : localStorage.getItem("cp-agent-tenant-id");
   const response = await fetch(`${API_BASE_URL}${path}`, {
