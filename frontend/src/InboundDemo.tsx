@@ -61,7 +61,7 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
         void run("/api/inbound-demo", { method: "PUT", body: JSON.stringify(form) });
       }}>
         <label>Numero pubblico<input required type="tel" placeholder="+390444…" value={form.number} onChange={(e) => field("number", e.target.value)} /></label>
-        <label>Agente demo<select required value={form.agent_id} onChange={(e) => field("agent_id", e.target.value)}><option value="">Seleziona agente</option>{agents.filter((agent) => agent.is_active).map((agent) => <option key={agent.id} value={agent.agent_id}>{agent.name}</option>)}</select></label>
+        <label>Agente demo<select required value={form.agent_id} onChange={(e) => field("agent_id", e.target.value)}><option value="">Seleziona agente</option>{agents.map((agent) => <option key={agent.id} value={agent.agent_id}>{agent.name}</option>)}</select></label>
         <label>Fonte PDF<select required value={form.source} onChange={(e) => field("source", e.target.value)}><option value="">Seleziona documento</option>{documents.map((doc) => <option key={doc.id} value={`document:${doc.id}`}>{doc.label}</option>)}</select></label>
         <label>Trasporto<select value={form.transport} onChange={(e) => field("transport", e.target.value)}><option value="tls">TLS · 5061</option><option value="tcp">TCP · 5060</option></select></label>
         <label>Autenticazione<select value={form.authentication} onChange={(e) => field("authentication", e.target.value)}><option value="acl">ACL / IP sorgente</option><option value="digest">SIP Digest</option></select></label>

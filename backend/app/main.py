@@ -4750,7 +4750,7 @@ def put_inbound_demo(payload: InboundDemoConfig, request: Request) -> dict[str, 
     if not payload.source.startswith("document:"):
         raise HTTPException(status_code=400, detail="Seleziona un singolo documento")
     ensure_known_source(payload.source)
-    if payload.agent_id not in {agent.agent_id for agent in list_elevenlabs_agents() if agent.is_active}:
+    if payload.agent_id not in {agent.agent_id for agent in list_elevenlabs_agents()}:
         raise HTTPException(status_code=400, detail="Agente demo non configurato")
     config = get_elevenlabs_config_payload()
     if payload.agent_id in {config.inbound_agent_id, config.outbound_agent_id, config.presentation_agent_id}:
