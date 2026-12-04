@@ -402,6 +402,7 @@ class InboundDemoContact(BaseModel):
 
 class InboundDemoInitiation(BaseModel):
     agent_id: str = Field(max_length=180)
+    conversation_id: str | None = Field(default=None, max_length=180)
     caller_id: str | None = Field(default=None, max_length=80)
     called_number: str | None = Field(default=None, max_length=80)
 
@@ -945,6 +946,13 @@ def ensure_storage() -> None:
             CREATE TABLE IF NOT EXISTS inbound_demo_contacts (
                 tenant_id INTEGER NOT NULL, phone TEXT NOT NULL, name TEXT NOT NULL,
                 PRIMARY KEY (tenant_id, phone)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS inbound_demo_scopes (
+                tenant_id INTEGER NOT NULL, agent_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+                source TEXT NOT NULL, expires_at INTEGER NOT NULL,
+                PRIMARY KEY (tenant_id, agent_id, conversation_id)
             )
         """)
         for table, column, definition in (
@@ -4822,6 +4830,22 @@ def normalize_demo_caller(value: str | None) -> str | None:
     return phone if re.fullmatch(r"\+[1-9][0-9]{6,14}", phone) else None
 
 
+def pin_inbound_demo_scope(conversation_id: str | None, config: dict[str, Any]) -> str:
+    if not conversation_id:
+        return config["source"]
+    now = int(time.time())
+    key = (tenant_id(), config["agent_id"], conversation_id)
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("DELETE FROM inbound_demo_scopes WHERE tenant_id = ? AND expires_at <= ?", (tenant_id(), now))
+        conn.execute("""
+            INSERT INTO inbound_demo_scopes (tenant_id, agent_id, conversation_id, source, expires_at)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT(tenant_id, agent_id, conversation_id) DO NOTHING
+        """, (*key, config["source"], now + 86400))
+        return conn.execute(
+            "SELECT source FROM inbound_demo_scopes WHERE tenant_id = ? AND agent_id = ? AND conversation_id = ?", key,
+        ).fetchone()[0]
+
+
 @app.post("/api/tools/inbound-demo/initiation")
 def inbound_demo_initiation(
     payload: InboundDemoInitiation,
@@ -4834,6 +4858,7 @@ def inbound_demo_initiation(
         return result
     if payload.called_number and normalize_demo_caller(payload.called_number) != config["number"]:
         return result
+    pin_inbound_demo_scope(payload.conversation_id, config)
     phone = normalize_demo_caller(payload.caller_id)
     if not phone:
         return result
@@ -4874,10 +4899,12 @@ def set_inbound_demo_scenario(request: Request, auto_callback: bool) -> dict[str
 
 @app.put("/api/inbound-demo")
 def put_inbound_demo(payload: InboundDemoConfig, request: Request) -> dict[str, Any]:
+    ensure_demo_access(request)
     ensure_admin(request_user(request))
-    if not payload.source.startswith("document:"):
-        raise HTTPException(status_code=400, detail="Seleziona un singolo documento")
-    ensure_known_source(payload.source)
+    if payload.source != "all":
+        if not re.fullmatch(r"(document|module|area):[1-9][0-9]{0,17}", payload.source):
+            raise HTTPException(status_code=400, detail="Seleziona un documento, un modulo, un'area o tutte le fonti")
+        ensure_known_source(payload.source)
     if payload.agent_id not in {agent.agent_id for agent in list_elevenlabs_agents()}:
         raise HTTPException(status_code=400, detail="Agente demo non configurato")
     config = get_elevenlabs_config_payload()
@@ -4946,8 +4973,9 @@ def tool_search_knowledge(
     ):
         raise HTTPException(status_code=403, detail="Agente demo non autorizzato")
     if demo and payload.agent_id == demo["agent_id"]:
-        source = demo["source"]
-        if not resolve_scope_sources(source):
+        stored_scope = pin_inbound_demo_scope(payload.conversation_id, demo)
+        source = None if stored_scope == "all" else stored_scope
+        if source is not None and not resolve_scope_sources(source):
             return {"success": True, "message": "Fonte della demo non disponibile.", "results": []}
     else:
         source = resolve_tool_source(

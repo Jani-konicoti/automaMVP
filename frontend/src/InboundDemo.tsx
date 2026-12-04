@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Activity, Check, Copy, FileText, Pencil, PhoneIncoming, PhoneOutgoing, RefreshCw, Save, Settings, Trash2, Users } from "lucide-react";
-import { AuthUser, ElevenLabsAgent, KnowledgeTree, request } from "./api";
+import { AuthUser, ElevenLabsAgent, request } from "./api";
 
 type Config = { number: string; agent_id: string; source: string; transport: string; authentication: string; auto_callback?: number };
 type Call = { conversation_id: string; agent_id: string; caller: string | null; outcome: string; completed_at: string; callback_status: string; has_transcript: number; history_hidden: number };
@@ -24,7 +24,12 @@ function CallTranscript({ id }: { id: string }) {
   </div>;
 }
 
-export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: ElevenLabsAgent[]; tree: KnowledgeTree }) {
+export function InboundDemo({ user, agents, renderSourcePicker, describeSource }: {
+  user: AuthUser;
+  agents: ElevenLabsAgent[];
+  renderSourcePicker: (props: { selectedSource: string | null | undefined; disabled: boolean; onChange: (scope: string | null) => void }) => ReactNode;
+  describeSource: (scope: string | null) => string | null;
+}) {
   const [demo, setDemo] = useState<Demo | null>(null);
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
@@ -73,18 +78,13 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
     if (await run(`/api/inbound-demo/clear/${target}`, { method: "POST" }) && target === "history") setOpenTranscript(null);
   };
   const contacts = demo?.contacts ?? [];
-  const documents = [
-    ...tree.areas.flatMap((area) => area.modules.flatMap((module) =>
-      module.documents.map((doc) => ({ id: doc.id, label: `${area.name} / ${module.name} / ${doc.source}` })))),
-    ...tree.unassigned_documents.map((doc) => ({ id: doc.id, label: doc.source })),
-  ];
   const field = (key: keyof Config, value: string) => setForm((current) => ({ ...current, [key]: value }));
   const port = config?.transport === "tls" ? 5061 : 5060;
   const sip = config && `sip:${config.number}@sip.rtc.elevenlabs.io:${port};transport=${config.transport}`;
   const callback = (call: Call, action: "simulate" | "complete") =>
     run(`/api/inbound-demo/calls/${encodeURIComponent(call.conversation_id)}/callback/${action}`, { method: "PUT" });
   const verified = calls.some((call) => call.outcome === "completed" && call.agent_id === config?.agent_id);
-  const source = documents.find((doc) => `document:${doc.id}` === config?.source)?.label;
+  const source = config ? describeSource(config.source === "all" ? null : config.source) : null;
   const callerName = (call: Call) => contacts.find((item) => item.phone === call.caller)?.name;
 
   return <section className="inbound-demo">
@@ -123,10 +123,17 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
       }}>
         <label>Numero pubblico<input required type="tel" placeholder="+390444…" value={form.number} onChange={(e) => field("number", e.target.value)} /></label>
         <label>Agente demo<select required value={form.agent_id} onChange={(e) => field("agent_id", e.target.value)}><option value="">Seleziona agente</option>{agents.map((agent) => <option key={agent.id} value={agent.agent_id}>{agent.name}</option>)}</select></label>
-        <label>Fonte PDF<select required value={form.source} onChange={(e) => field("source", e.target.value)}><option value="">Seleziona documento</option>{documents.map((doc) => <option key={doc.id} value={`document:${doc.id}`}>{doc.label}</option>)}</select></label>
+        <div className="inbound-demo-source-field">
+          <span>Ambito della conoscenza</span>
+          {renderSourcePicker({
+            selectedSource: form.source === "all" ? null : form.source || undefined,
+            disabled: busy,
+            onChange: (scope) => field("source", scope ?? "all"),
+          })}
+        </div>
         <label>Trasporto<select value={form.transport} onChange={(e) => field("transport", e.target.value)}><option value="tls">TLS · 5061</option><option value="tcp">TCP · 5060</option></select></label>
         <label>Autenticazione<select value={form.authentication} onChange={(e) => field("authentication", e.target.value)}><option value="acl">ACL / IP sorgente</option><option value="digest">SIP Digest</option></select></label>
-        <button className="primary-button" disabled={busy} type="submit"><Save size={16} />Salva configurazione</button>
+        <button className="primary-button" disabled={busy || !form.source} type="submit"><Save size={16} />Salva configurazione</button>
       </form>
       {sip && <p className="inbound-demo-sip">Destinazione SIP: <code>{sip}</code> <button className="icon-button" type="button" title="Copia destinazione SIP" onClick={() => void copy(sip)}>{copied === sip ? <Check size={16} /> : <Copy size={16} />}</button></p>}
     </section>

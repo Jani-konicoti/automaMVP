@@ -1562,6 +1562,7 @@ textarea:focus {
 .inbound-demo-empty svg { flex: 0 0 auto; }
 .inbound-demo-form { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: end; }
 .inbound-demo-form label { display: grid; gap: 5px; min-width: 0; }
+.inbound-demo-form .inbound-demo-source-field { display: grid; gap: 5px; min-width: 0; }
 .inbound-demo-sip, .inbound-demo-row { overflow-wrap: anywhere; }
 .inbound-demo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #dfe5dc; }
 .inbound-demo-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }

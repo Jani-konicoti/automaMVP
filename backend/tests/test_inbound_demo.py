@@ -44,6 +44,23 @@ class InboundDemoTests(unittest.TestCase):
             })
             search.assert_called_once_with("azienda", 4, "document:9")
 
+    def test_demo_scope_pinned_by_conversation_but_all_is_explicit(self):
+        headers = {"X-JK-Automa-Key": "test-secret"}
+        init = self.client.post("/api/tools/inbound-demo/initiation", headers=headers, json={
+            "agent_id": "agent_demo", "conversation_id": "conv_1",
+        })
+        self.assertEqual(init.status_code, 200)
+        with sqlite3.connect(core.DB_PATH) as conn:
+            conn.execute("UPDATE inbound_demo_configs SET source = 'all' WHERE tenant_id = 1")
+        with patch.object(core, "resolve_scope_sources", return_value=["demo.pdf"]), \
+                patch.object(core, "search_vector_chunks", return_value=[]) as search:
+            for conversation_id, expected in (("conv_1", "document:9"), ("conv_2", None), (None, None)):
+                response = self.client.post("/api/tools/inbound-demo/search-knowledge", headers=headers, json={
+                    "agent_id": "agent_demo", "conversation_id": conversation_id, "query": "azienda",
+                })
+                self.assertEqual(response.status_code, 200)
+                search.assert_called_with("azienda", 4, expected)
+
     def test_initiation_only_greets_matching_caller_on_demo_agent(self):
         with sqlite3.connect(core.DB_PATH) as conn:
             conn.execute("INSERT INTO inbound_demo_contacts VALUES (1, '+393331234567', 'Mario')")

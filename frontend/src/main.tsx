@@ -1127,7 +1127,9 @@ function Shell({
         ) : appView === "tenants" ? (
           <TenantsPage currentUser={currentUser} onSetError={onSetError} />
         ) : appView === "inbound-demo" ? (
-          <InboundDemo user={currentUser} agents={elevenLabsConfig.agents} tree={knowledgeTree} />
+          <InboundDemo user={currentUser} agents={elevenLabsConfig.agents}
+            renderSourcePicker={(props) => <EmbeddedSourcePicker {...props} sources={[]} tree={knowledgeTree} />}
+            describeSource={(scope) => knowledgeScopeExists(scope, knowledgeTree, []) ? knowledgeScopeLabel(scope, knowledgeTree) : null} />
         ) : appView === "usage" ? (
           <UsagePage currentUser={currentUser} onSetError={onSetError} />
         ) : (
@@ -3384,8 +3386,8 @@ function EmbeddedSourcePicker({
       <ChevronDown size={18} />
     </button>
     {isOpen && <div className="embedded-source-popover">
-      <label className="embedded-source-search"><Search size={16} /><input ref={searchRef} aria-label="Cerca una fonte" placeholder="Cerca documento, modulo o area..." value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <div className="embedded-source-results" role="listbox" aria-label="Fonti della presentazione">
+      <label className="embedded-source-search"><Search size={16} /><input ref={searchRef} aria-label="Cerca una fonte" placeholder="Cerca documento, modulo o area..." value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} /></label>
+      <div className="embedded-source-results" role="listbox" aria-label="Fonti disponibili">
         {!normalizedQuery && <button aria-selected={selectedSource === null} className={selectedSource === null ? "selected" : ""} role="option" type="button" onClick={() => selectOption(null)}>
           <span className="embedded-source-icon all"><Database size={16} /></span><span><strong>Tutte le fonti</strong><small>Usa tutta la documentazione disponibile</small></span>{selectedSource === null && <Check size={16} />}
         </button>}
