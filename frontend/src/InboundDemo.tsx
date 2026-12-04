@@ -3,7 +3,7 @@ import { Activity, Check, Copy, FileText, Pencil, PhoneIncoming, PhoneOutgoing, 
 import { AuthUser, ElevenLabsAgent, KnowledgeTree, request } from "./api";
 
 type Config = { number: string; agent_id: string; source: string; transport: string; authentication: string; auto_callback?: number };
-type Call = { conversation_id: string; agent_id: string; caller: string | null; outcome: string; completed_at: string; callback_status: string; has_transcript: number };
+type Call = { conversation_id: string; agent_id: string; caller: string | null; outcome: string; completed_at: string; callback_status: string; has_transcript: number; history_hidden: number };
 type Contact = { name: string; phone: string };
 type Demo = { config: Config | null; calls: Call[]; contacts: Contact[] };
 const empty: Config = { number: "", agent_id: "", source: "", transport: "tls", authentication: "acl" };
@@ -64,7 +64,14 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
   const config = demo?.config;
   const calls = demo?.calls ?? [];
   const pending = calls.filter((call) => call.callback_status === "pending");
-  const history = [...calls].sort((a, b) => b.completed_at.localeCompare(a.completed_at));
+  const history = calls.filter((call) => !call.history_hidden).sort((a, b) => b.completed_at.localeCompare(a.completed_at));
+  const clear = async (target: "history" | "callbacks") => {
+    const message = target === "history"
+      ? "Nascondere le chiamate dalla vista Ultime chiamate? Le richiamate in attesa restano in lista."
+      : "Segnare tutte le richiamate in attesa come gestite? Lo storico resta invariato.";
+    if (!window.confirm(message)) return;
+    if (await run(`/api/inbound-demo/clear/${target}`, { method: "POST" }) && target === "history") setOpenTranscript(null);
+  };
   const contacts = demo?.contacts ?? [];
   const documents = [
     ...tree.areas.flatMap((area) => area.modules.flatMap((module) =>
@@ -149,7 +156,9 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
     </section></div>}
     {view === "activity" && <div className="inbound-demo-activity">
     <section className="inbound-demo-history">
-      <header className="inbound-demo-section-heading"><h2>Ultime chiamate</h2><span className="inbound-demo-badge">{history.length}</span></header>
+      <header className="inbound-demo-section-heading"><h2>Ultime chiamate</h2><span className="inbound-demo-badge">{history.length}</span>
+        {admin && <button className="icon-button danger inbound-demo-clear" type="button" title="Pulisci storico" aria-label="Pulisci storico" disabled={busy || history.length === 0} onClick={() => void clear("history")}><Trash2 size={16} /></button>}
+      </header>
       {history.length > 0 && <div className="inbound-demo-call-row inbound-demo-columns" aria-hidden="true"><span>Chiamante</span><span>Data e ora</span><span>Esito</span><span>Azioni</span></div>}
       {history.map((call) => <article key={call.conversation_id}>
         <div className="inbound-demo-call-row">
@@ -171,10 +180,12 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
         </div>
         {openTranscript === call.conversation_id && <CallTranscript key={call.conversation_id} id={call.conversation_id} />}
       </article>)}
-      {calls.length === 0 && <div className="inbound-demo-empty"><PhoneIncoming size={22} />{demo ? "Nessuna chiamata ricevuta." : "Caricamento chiamate..."}</div>}
+      {history.length === 0 && <div className="inbound-demo-empty"><PhoneIncoming size={22} />{demo ? "Nessuna chiamata nello storico." : "Caricamento chiamate..."}</div>}
     </section>
     <section className="inbound-demo-queue">
-      <header className="inbound-demo-section-heading"><h2>Da richiamare</h2><span className="inbound-demo-badge priority">{pending.length}</span></header>
+      <header className="inbound-demo-section-heading"><h2>Da richiamare</h2><span className="inbound-demo-badge priority">{pending.length}</span>
+        {admin && <button className="icon-button danger inbound-demo-clear" type="button" title="Svuota richiamate" aria-label="Svuota richiamate" disabled={busy || pending.length === 0} onClick={() => void clear("callbacks")}><Trash2 size={16} /></button>}
+      </header>
       {pending.map((call) => <article className="inbound-demo-queue-item" key={call.conversation_id}>
         <div><strong>{callerName(call) ?? call.caller}</strong><time dateTime={call.completed_at}>{callTime(call)}</time></div>
         <span className="inbound-demo-badge priority">Prioritaria · Simulata</span>

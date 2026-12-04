@@ -949,6 +949,7 @@ def ensure_storage() -> None:
         """)
         for table, column, definition in (
             ("inbound_demo_calls", "transcript", "TEXT NOT NULL DEFAULT ''"),
+            ("inbound_demo_calls", "history_hidden", "INTEGER NOT NULL DEFAULT 0"),
             ("inbound_demo_configs", "auto_callback", "INTEGER NOT NULL DEFAULT 0"),
         ):
             if column not in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}:
@@ -4762,8 +4763,8 @@ def get_inbound_demo(request: Request) -> dict[str, Any]:
         conn.row_factory = sqlite3.Row
         calls = conn.execute("""
             SELECT conversation_id, agent_id, caller, outcome, completed_at, callback_status,
-                   simulated, transcript <> '' AS has_transcript
-            FROM inbound_demo_calls WHERE tenant_id = ?
+                   simulated, history_hidden, transcript <> '' AS has_transcript
+            FROM inbound_demo_calls WHERE tenant_id = ? AND (history_hidden = 0 OR callback_status = 'pending')
             ORDER BY (callback_status = 'pending') DESC, completed_at DESC, rowid DESC LIMIT 100
         """, (tenant_id(),)).fetchall()
         contacts = conn.execute(
@@ -4771,6 +4772,23 @@ def get_inbound_demo(request: Request) -> dict[str, Any]:
             (tenant_id(),),
         ).fetchall() if request_user(request).role in {"admin", "superadmin"} else []
     return {"config": config, "calls": [dict(row) for row in calls], "contacts": [dict(row) for row in contacts]}
+
+
+@app.post("/api/inbound-demo/clear/{target}")
+def clear_inbound_demo(target: str, request: Request) -> dict[str, Any]:
+    ensure_demo_access(request)
+    ensure_admin(request_user(request))
+    with sqlite3.connect(DB_PATH) as conn:
+        if target == "history":
+            conn.execute("UPDATE inbound_demo_calls SET history_hidden = 1 WHERE tenant_id = ?", (tenant_id(),))
+        elif target == "callbacks":
+            conn.execute(
+                "UPDATE inbound_demo_calls SET callback_status = 'done' WHERE tenant_id = ? AND callback_status = 'pending'",
+                (tenant_id(),),
+            )
+        else:
+            raise HTTPException(status_code=404, detail="Sezione non trovata")
+    return get_inbound_demo(request)
 
 
 @app.put("/api/inbound-demo/contacts")

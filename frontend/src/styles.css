@@ -1547,6 +1547,7 @@ textarea:focus {
 .inbound-demo-admin { display: grid; gap: 16px; }
 .inbound-demo-history, .inbound-demo-queue, .inbound-demo-settings { min-width: 0; background: #fff; border: 1px solid var(--demo-border); border-radius: 8px; }
 .inbound-demo-section-heading, .inbound-demo-settings h2 { display: flex; align-items: center; gap: 9px; padding: 14px 16px; }
+.inbound-demo-clear { margin-inline-start: auto; }
 .inbound-demo-settings { padding: 16px; }
 .inbound-demo-settings h2 { padding: 0 0 14px; }
 .inbound-demo-badge { display: inline-block; border-radius: 5px; padding: 4px 7px; font-size: .75rem; font-weight: 600; background: #edf2ef; color: #435951; }

@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -70,6 +71,21 @@ class InboundDemoTests(unittest.TestCase):
             self.assertIsNone(core.inbound_demo_config())
         finally:
             core.CURRENT_TENANT_ID.reset(token)
+
+    def test_clear_history_and_callbacks_are_independent_and_tenant_scoped(self):
+        with sqlite3.connect(core.DB_PATH) as conn:
+            conn.executemany("""
+                INSERT INTO inbound_demo_calls (tenant_id, conversation_id, agent_id, outcome, completed_at, callback_status, transcript)
+                VALUES (?, 'conversation', 'agent_demo', 'completed', '2026-12-04T10:00:00Z', 'pending', 'Agente: Ciao')
+            """, [(1,), (2,)])
+        with patch.object(core, "request_user", return_value=SimpleNamespace(role="admin", can_inbound=True)):
+            calls = core.clear_inbound_demo("history", None)["calls"]
+            self.assertEqual([(row["history_hidden"], row["callback_status"]) for row in calls], [(1, "pending")])
+            self.assertEqual(core.clear_inbound_demo("callbacks", None)["calls"], [])
+        with sqlite3.connect(core.DB_PATH) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT history_hidden, callback_status, transcript FROM inbound_demo_calls ORDER BY tenant_id"
+            ).fetchall(), [(1, "done", "Agente: Ciao"), (0, "pending", "Agente: Ciao")])
 
     def test_completed_demo_records_transcript_and_simulated_callback(self):
         with sqlite3.connect(core.DB_PATH) as conn:
