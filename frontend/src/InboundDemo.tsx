@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, FileText, Pencil, PhoneIncoming, RefreshCw, Save, Settings, Trash2, Users } from "lucide-react";
+import { Activity, Check, Copy, FileText, Pencil, PhoneIncoming, PhoneOutgoing, RefreshCw, Save, Settings, Trash2, Users } from "lucide-react";
 import { AuthUser, ElevenLabsAgent, KnowledgeTree, request } from "./api";
 
 type Config = { number: string; agent_id: string; source: string; transport: string; authentication: string; auto_callback?: number };
@@ -31,6 +31,7 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
   const [openTranscript, setOpenTranscript] = useState<string | null>(null);
+  const [view, setView] = useState<"activity" | "settings">("activity");
   const [contact, setContact] = useState<Contact>({ name: "", phone: "" });
   const admin = user.role !== "user";
   useEffect(() => {
@@ -64,6 +65,7 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
   const calls = demo?.calls ?? [];
   const pending = calls.filter((call) => call.callback_status === "pending");
   const history = [...calls].sort((a, b) => b.completed_at.localeCompare(a.completed_at));
+  const contacts = demo?.contacts ?? [];
   const documents = [
     ...tree.areas.flatMap((area) => area.modules.flatMap((module) =>
       module.documents.map((doc) => ({ id: doc.id, label: `${area.name} / ${module.name} / ${doc.source}` })))),
@@ -74,23 +76,40 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
   const sip = config && `sip:${config.number}@sip.rtc.elevenlabs.io:${port};transport=${config.transport}`;
   const callback = (call: Call, action: "simulate" | "complete") =>
     run(`/api/inbound-demo/calls/${encodeURIComponent(call.conversation_id)}/callback/${action}`, { method: "PUT" });
+  const verified = calls.some((call) => call.outcome === "completed" && call.agent_id === config?.agent_id);
+  const source = documents.find((doc) => `document:${doc.id}` === config?.source)?.label;
+  const callerName = (call: Call) => contacts.find((item) => item.phone === call.caller)?.name;
 
   return <section className="inbound-demo">
     {error && <p className="error-banner" role="alert">{error}</p>}
-    <section className="workspace-panel inbound-demo-summary">
-      <div className="panel-heading"><h2>Numero demo</h2><PhoneIncoming size={20} /></div>
-      <strong className="inbound-demo-number">{config?.number ?? "Numero non ancora configurato"}</strong>
-      {config && <button className="icon-button" type="button" title="Copia numero" onClick={() => void copy(config.number)}>{copied === config.number ? <Check size={16} /> : <Copy size={16} />}</button>}
-      <p>{!demo ? "Caricamento configurazione" : calls.some((call) => call.outcome === "completed" && call.agent_id === config?.agent_id) ? "Chiamata ricevuta dall'agente demo" : config ? "In attesa di una chiamata di prova" : "Non configurata"}</p>
-      {config && <p>Fonte: {documents.find((doc) => `document:${doc.id}` === config.source)?.label ?? "Non disponibile"}</p>}
-      {config && <label className="inbound-demo-scenario">
-        <input type="checkbox" checked={Boolean(config.auto_callback)} disabled={!admin || busy}
-          onChange={(event) => void run(`/api/inbound-demo/scenario?auto_callback=${event.target.checked}`, { method: "PUT" })} />
-        <span>Operatori occupati (simulazione)</span>
-      </label>}
+    <section className="inbound-demo-summary">
+      <div className="inbound-demo-line">
+        <span className="inbound-demo-line-icon"><PhoneIncoming size={23} /></span>
+        <div>
+          <h2>Numero demo</h2>
+          <div className="inbound-demo-number-row">
+            <strong className="inbound-demo-number">{config?.number ?? "Non configurato"}</strong>
+            {config && <button className="icon-button" type="button" title="Copia numero" aria-label="Copia numero" onClick={() => void copy(config.number)}>{copied === config.number ? <Check size={16} /> : <Copy size={16} />}</button>}
+          </div>
+          <span className={`inbound-demo-badge${verified ? " success" : ""}`}>{!demo ? "Caricamento" : verified ? "Chiamata di prova ricevuta" : config ? "In attesa di una chiamata" : "Da configurare"}</span>
+        </div>
+      </div>
+      {config && <div className="inbound-demo-meta">
+        <div className="inbound-demo-source"><FileText size={17} /><div><span>Fonte attiva</span><strong>{source ?? "Non disponibile"}</strong></div></div>
+        <label className="inbound-demo-scenario">
+          <input type="checkbox" role="switch" checked={Boolean(config.auto_callback)} disabled={!admin || busy}
+            onChange={(event) => void run(`/api/inbound-demo/scenario?auto_callback=${event.target.checked}`, { method: "PUT" })} />
+          <span>Operatori occupati <small>Simulazione</small></span>
+        </label>
+      </div>}
     </section>
-    {admin && demo && <details className="workspace-panel inbound-demo-settings">
-      <summary><Settings size={17} />Configurazione SIP</summary>
+    <nav className="inbound-demo-nav" aria-label="Viste Demo inbound">
+      <button type="button" aria-pressed={view === "activity"} onClick={() => setView("activity")}><Activity size={17} /> Attivita</button>
+      {admin && <button type="button" aria-pressed={view === "settings"} onClick={() => setView("settings")}><Settings size={17} /> Impostazioni</button>}
+      {view === "activity" && <button className="icon-button inbound-demo-refresh" type="button" title="Aggiorna chiamate" aria-label="Aggiorna chiamate" disabled={busy} onClick={() => void run("/api/inbound-demo")}><RefreshCw size={17} /></button>}
+    </nav>
+    {admin && demo && view === "settings" && <div className="inbound-demo-admin"><section className="inbound-demo-settings">
+      <h2><Settings size={17} />Configurazione SIP</h2>
       <form className="modal-form inbound-demo-form" onSubmit={(event) => {
         event.preventDefault();
         void run("/api/inbound-demo", { method: "PUT", body: JSON.stringify(form) });
@@ -103,9 +122,9 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
         <button className="primary-button" disabled={busy} type="submit"><Save size={16} />Salva configurazione</button>
       </form>
       {sip && <p className="inbound-demo-sip">Destinazione SIP: <code>{sip}</code> <button className="icon-button" type="button" title="Copia destinazione SIP" onClick={() => void copy(sip)}>{copied === sip ? <Check size={16} /> : <Copy size={16} />}</button></p>}
-    </details>}
-    {admin && demo && <details className="workspace-panel inbound-demo-settings">
-      <summary><Users size={17} />Rubrica demo ({demo.contacts.length})</summary>
+    </section>
+    <section className="inbound-demo-settings">
+      <h2><Users size={17} />Rubrica demo <span className="inbound-demo-badge">{contacts.length}</span></h2>
       <form className="modal-form inbound-demo-form" onSubmit={(event) => {
         event.preventDefault();
         void run("/api/inbound-demo/contacts", {
@@ -116,7 +135,7 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
         <label>Cellulare<input required type="tel" placeholder="+393331234567" pattern="\+[1-9][0-9]{6,14}" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} /></label>
         <button className="primary-button" disabled={busy} type="submit"><Save size={16} />Salva contatto</button>
       </form>
-      {demo.contacts.map((item) => <div className="inbound-demo-row" key={item.phone}>
+      {contacts.map((item) => <div className="inbound-demo-row" key={item.phone}>
         <strong>{item.name}</strong><span>{item.phone}</span>
         <div className="inbound-demo-actions">
           <button type="button" className="icon-button" disabled={busy} title="Modifica nome" onClick={() => setContact(item)}><Pencil size={15} /></button>
@@ -126,21 +145,21 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
           }}><Trash2 size={15} /></button>
         </div>
       </div>)}
-      {demo.contacts.length === 0 && <p>Nessun contatto in rubrica.</p>}
-    </details>}
-    <section className="workspace-panel">
-      <div className="panel-heading"><h2>Da richiamare</h2><button className="icon-button" type="button" title="Aggiorna chiamate" disabled={busy} onClick={() => void run("/api/inbound-demo")}><RefreshCw size={16} /></button></div>
-      {pending.map((call) => <div className="inbound-demo-row" key={call.conversation_id}><strong>{call.caller}</strong><time>{callTime(call)}</time><span>Prioritaria · Simulata</span><button className="small-button" type="button" disabled={busy} onClick={() => void callback(call, "complete")}><Check size={15} />Segna come gestita</button></div>)}
-      {pending.length === 0 && <p>Nessuna richiamata in attesa.</p>}
-    </section>
-    <section className="workspace-panel">
-      <h2>Ultime chiamate</h2>
+      {contacts.length === 0 && <p>Nessun contatto in rubrica.</p>}
+    </section></div>}
+    {view === "activity" && <div className="inbound-demo-activity">
+    <section className="inbound-demo-history">
+      <header className="inbound-demo-section-heading"><h2>Ultime chiamate</h2><span className="inbound-demo-badge">{history.length}</span></header>
+      {history.length > 0 && <div className="inbound-demo-call-row inbound-demo-columns" aria-hidden="true"><span>Chiamante</span><span>Data e ora</span><span>Esito</span><span>Azioni</span></div>}
       {history.map((call) => <article key={call.conversation_id}>
-        <div className="inbound-demo-row">
-          <strong>{call.caller ?? "Numero non disponibile"}</strong><time>{callTime(call)}</time>
-          <span>{call.outcome === "failed" ? "Fallita" : "Completata"}</span>
-          {call.callback_status === "done" && <span>Richiamata gestita</span>}
-          {call.callback_status === "pending" && <span>Da richiamare</span>}
+        <div className="inbound-demo-call-row">
+          <div className="inbound-demo-caller"><strong>{callerName(call) ?? call.caller ?? "Numero non disponibile"}</strong>{callerName(call) && <small>{call.caller}</small>}</div>
+          <time dateTime={call.completed_at}>{callTime(call)}</time>
+          <div className="inbound-demo-outcome">
+            <span className={`inbound-demo-badge ${call.outcome === "failed" ? "failed" : "success"}`}>{call.outcome === "failed" ? "Fallita" : "Completata"}</span>
+            {call.callback_status === "done" && <small>Richiamata gestita</small>}
+            {call.callback_status === "pending" && <small>Da richiamare</small>}
+          </div>
           <div className="inbound-demo-actions">
             {call.caller && call.outcome === "completed" && call.callback_status === "none" && <button className="small-button" type="button" disabled={busy} onClick={() => void callback(call, "simulate")}>Simula richiamata</button>}
             <button className="small-button" type="button" disabled={!call.has_transcript} aria-expanded={openTranscript === call.conversation_id}
@@ -152,7 +171,17 @@ export function InboundDemo({ user, agents, tree }: { user: AuthUser; agents: El
         </div>
         {openTranscript === call.conversation_id && <CallTranscript key={call.conversation_id} id={call.conversation_id} />}
       </article>)}
-      {calls.length === 0 && <p>Nessuna chiamata ricevuta.</p>}
+      {calls.length === 0 && <div className="inbound-demo-empty"><PhoneIncoming size={22} />{demo ? "Nessuna chiamata ricevuta." : "Caricamento chiamate..."}</div>}
     </section>
+    <section className="inbound-demo-queue">
+      <header className="inbound-demo-section-heading"><h2>Da richiamare</h2><span className="inbound-demo-badge priority">{pending.length}</span></header>
+      {pending.map((call) => <article className="inbound-demo-queue-item" key={call.conversation_id}>
+        <div><strong>{callerName(call) ?? call.caller}</strong><time dateTime={call.completed_at}>{callTime(call)}</time></div>
+        <span className="inbound-demo-badge priority">Prioritaria · Simulata</span>
+        <button className="small-button" type="button" disabled={busy} onClick={() => void callback(call, "complete")}><Check size={15} />Segna come gestita</button>
+      </article>)}
+      {pending.length === 0 && <div className="inbound-demo-empty"><PhoneOutgoing size={22} />Nessuna richiamata in attesa.</div>}
+    </section>
+    </div>}
   </section>;
 }
