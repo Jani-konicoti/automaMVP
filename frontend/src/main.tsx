@@ -1094,7 +1094,7 @@ function Shell({
             <span>{pageDetails.description}</span>
           </div>
           <div className="page-header-status">
-            <StatusPill />
+            {activePage !== "inbound-demo" && <StatusPill />}
           </div>
         </header>
 

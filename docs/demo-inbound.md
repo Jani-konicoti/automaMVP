@@ -23,5 +23,29 @@ No SIP credentials are stored in CP Agents.
 
 **Simula richiamata** creates a labeled queue entry from a completed call with
 a known caller number. It does not dial, transfer calls or contact a CRM.
+Admins can also enable **Operatori occupati (simulazione)** to enqueue completed
+calls with a caller number and a transcript automatically when their post-call
+webhook is received. This setting does not change the live call.
+Transcripts are available on individual call rows for post-call webhooks received
+after the update; previously stored rows are not backfilled.
 The SIP trunk, operator timeout and any voice prompts are not provisioned by
 saving the CP Agents form.
+
+## Caller greeting
+
+1. Add a test contact under **Rubrica demo**, with their first name and phone
+   number in E.164 format (for example `+393331234567`).
+2. In ElevenLabs enable the conversation initiation webhook **for the demo
+   agent only**. Configure it to POST to
+   `https://<public-webhook-host>/api/tools/inbound-demo/initiation` with
+   `X-JK-Automa-Key` set to the tenant's tool webhook secret. Enable the
+   **First message** override. Keep the usual generic first message.
+   Do not change the workspace default or the post-call webhook.
+3. Call the demo number from the saved mobile, then from an unlisted mobile.
+   The introduction should use the first name only for the matching number.
+   The agent preview does not invoke the initiation webhook.
+
+Caller ID must be available in the initiation payload. It is not proof of
+identity: use only demo contacts and never use this lookup to authorize access
+or disclose account details. Test the public webhook before enabling it, as
+an unavailable initiation webhook can prevent calls from starting.

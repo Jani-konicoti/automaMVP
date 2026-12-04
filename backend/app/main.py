@@ -395,6 +395,17 @@ class InboundDemoConfig(BaseModel):
     authentication: str = Field(default="acl", pattern="^(acl|digest)$")
 
 
+class InboundDemoContact(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    phone: str = Field(pattern=r"^\+[1-9][0-9]{6,14}$")
+
+
+class InboundDemoInitiation(BaseModel):
+    agent_id: str = Field(max_length=180)
+    caller_id: str | None = Field(default=None, max_length=80)
+    called_number: str | None = Field(default=None, max_length=80)
+
+
 class ToolKnowledgeIn(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
     limit: int = Field(default=4, ge=1, le=6)
@@ -930,6 +941,18 @@ def ensure_storage() -> None:
                 PRIMARY KEY (tenant_id, conversation_id)
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS inbound_demo_contacts (
+                tenant_id INTEGER NOT NULL, phone TEXT NOT NULL, name TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, phone)
+            )
+        """)
+        for table, column, definition in (
+            ("inbound_demo_calls", "transcript", "TEXT NOT NULL DEFAULT ''"),
+            ("inbound_demo_configs", "auto_callback", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if column not in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS tenant_configs (
@@ -4738,10 +4761,97 @@ def get_inbound_demo(request: Request) -> dict[str, Any]:
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         calls = conn.execute("""
-            SELECT * FROM inbound_demo_calls WHERE tenant_id = ?
-            ORDER BY (callback_status = 'pending') DESC, completed_at DESC LIMIT 100
+            SELECT conversation_id, agent_id, caller, outcome, completed_at, callback_status,
+                   simulated, transcript <> '' AS has_transcript
+            FROM inbound_demo_calls WHERE tenant_id = ?
+            ORDER BY (callback_status = 'pending') DESC, completed_at DESC, rowid DESC LIMIT 100
         """, (tenant_id(),)).fetchall()
-    return {"config": config, "calls": [dict(row) for row in calls]}
+        contacts = conn.execute(
+            "SELECT name, phone FROM inbound_demo_contacts WHERE tenant_id = ? ORDER BY name, phone",
+            (tenant_id(),),
+        ).fetchall() if request_user(request).role in {"admin", "superadmin"} else []
+    return {"config": config, "calls": [dict(row) for row in calls], "contacts": [dict(row) for row in contacts]}
+
+
+@app.put("/api/inbound-demo/contacts")
+def save_inbound_demo_contact(payload: InboundDemoContact, request: Request) -> dict[str, Any]:
+    ensure_demo_access(request)
+    ensure_admin(request_user(request))
+    name = " ".join(payload.name.split())
+    if not name or not all(char.isalpha() or char in " .-'’" for char in name):
+        raise HTTPException(status_code=400, detail="Nome del contatto non valido")
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("""
+            INSERT INTO inbound_demo_contacts (tenant_id, phone, name) VALUES (?, ?, ?)
+            ON CONFLICT(tenant_id, phone) DO UPDATE SET name = excluded.name
+        """, (tenant_id(), payload.phone, name))
+    return get_inbound_demo(request)
+
+
+@app.delete("/api/inbound-demo/contacts/{phone}")
+def delete_inbound_demo_contact(phone: str, request: Request) -> dict[str, Any]:
+    ensure_demo_access(request)
+    ensure_admin(request_user(request))
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("DELETE FROM inbound_demo_contacts WHERE tenant_id = ? AND phone = ?", (tenant_id(), phone))
+    return get_inbound_demo(request)
+
+
+def normalize_demo_caller(value: str | None) -> str | None:
+    phone = re.sub(r"[\s().-]", "", value or "")
+    if phone.startswith("00"):
+        phone = "+" + phone[2:]
+    return phone if re.fullmatch(r"\+[1-9][0-9]{6,14}", phone) else None
+
+
+@app.post("/api/tools/inbound-demo/initiation")
+def inbound_demo_initiation(
+    payload: InboundDemoInitiation,
+    x_jk_automa_key: str | None = Header(default=None, alias="X-JK-Automa-Key"),
+) -> dict[str, Any]:
+    require_tool_secret(x_jk_automa_key)
+    config = inbound_demo_config()
+    result: dict[str, Any] = {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
+    if not config or payload.agent_id != config["agent_id"]:
+        return result
+    if payload.called_number and normalize_demo_caller(payload.called_number) != config["number"]:
+        return result
+    phone = normalize_demo_caller(payload.caller_id)
+    if not phone:
+        return result
+    with sqlite3.connect(DB_PATH) as conn:
+        contact = conn.execute(
+            "SELECT name FROM inbound_demo_contacts WHERE tenant_id = ? AND phone = ?", (tenant_id(), phone)
+        ).fetchone()
+    if contact:
+        result["conversation_config_override"] = {
+            "agent": {"first_message": f"Buongiorno, {contact[0]}. Sono l'assistente virtuale di Centro Paghe. Come posso aiutarla?"}
+        }
+    return result
+
+
+@app.get("/api/inbound-demo/calls/{conversation_id}/transcript")
+def get_inbound_demo_transcript(conversation_id: str, request: Request) -> dict[str, str]:
+    ensure_demo_access(request)
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT transcript FROM inbound_demo_calls WHERE tenant_id = ? AND conversation_id = ?",
+            (tenant_id(), conversation_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Chiamata non trovata")
+    return {"transcript": row[0]}
+
+
+@app.put("/api/inbound-demo/scenario")
+def set_inbound_demo_scenario(request: Request, auto_callback: bool) -> dict[str, Any]:
+    ensure_demo_access(request)
+    ensure_admin(request_user(request))
+    with sqlite3.connect(DB_PATH) as conn:
+        if not conn.execute("UPDATE inbound_demo_configs SET auto_callback = ? WHERE tenant_id = ?",
+                            (int(auto_callback), tenant_id())).rowcount:
+            raise HTTPException(status_code=409, detail="Configura prima il numero demo")
+    return get_inbound_demo(request)
 
 
 @app.put("/api/inbound-demo")
@@ -4757,7 +4867,8 @@ def put_inbound_demo(payload: InboundDemoConfig, request: Request) -> dict[str, 
         raise HTTPException(status_code=400, detail="Usa un agente dedicato alla demo")
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("""
-            INSERT INTO inbound_demo_configs VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO inbound_demo_configs (tenant_id, number, agent_id, source, transport, authentication)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(tenant_id) DO UPDATE SET number = excluded.number, agent_id = excluded.agent_id,
                 source = excluded.source, transport = excluded.transport, authentication = excluded.authentication
         """, (tenant_id(), payload.number, payload.agent_id, payload.source, payload.transport, payload.authentication))
@@ -4787,13 +4898,20 @@ def save_inbound_demo_call(conversation_id: str, data: dict[str, Any], event_typ
     variables = (data.get("conversation_initiation_client_data") or {}).get("dynamic_variables") or {}
     caller = phone.get("external_number") or phone.get("from_number") or variables.get("system__caller_id")
     caller = caller if isinstance(caller, str) and re.fullmatch(r"\+?[0-9]{7,15}", caller) else None
+    failed = event_type == "call_initiation_failure" or data.get("status") in {"failed", "error"}
+    transcript = transcript_to_text(data.get("transcript"))
+    demo = inbound_demo_config()
+    simulate = bool(demo and demo["auto_callback"] and caller and not failed and transcript)
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("""
-            INSERT INTO inbound_demo_calls (tenant_id, conversation_id, agent_id, caller, outcome, completed_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(tenant_id, conversation_id) DO NOTHING
+            INSERT INTO inbound_demo_calls (tenant_id, conversation_id, agent_id, caller, outcome,
+                                            completed_at, transcript, callback_status, simulated)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(tenant_id, conversation_id) DO UPDATE SET transcript = excluded.transcript
+            WHERE inbound_demo_calls.transcript = '' AND excluded.transcript <> ''
         """, (tenant_id(), conversation_id, data["agent_id"], caller,
-              "failed" if event_type == "call_initiation_failure" or data.get("status") == "failed" else "completed", now))
+              "failed" if failed else "completed", now, transcript,
+              "pending" if simulate else "none", int(simulate)))
 
 
 @app.post("/api/tools/search-knowledge")
