@@ -1,6 +1,10 @@
 import gc
+import hashlib
+import hmac
+import json
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +29,24 @@ class InboundDemoTests(unittest.TestCase):
             conn.execute("UPDATE tenant_configs SET tool_webhook_secret = 'test-secret' WHERE tenant_id = 1")
         self.client = TestClient(core.app)
         self.addCleanup(gc.collect)
+
+    def test_post_call_for_agent_without_existing_call_can_write(self):
+        with sqlite3.connect(core.DB_PATH) as conn:
+            conn.execute("UPDATE tenant_configs SET post_call_webhook_secret = 'post-call-test' WHERE tenant_id = 1")
+        body = json.dumps({
+            "type": "post_call_transcription",
+            "data": {"agent_id": "agent_other", "conversation_id": "conv_new",
+                     "transcript": [{"role": "agent", "message": "Buongiorno"}]},
+        }).encode()
+        timestamp = str(int(time.time()))
+        signature = hmac.new(b"post-call-test", timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+        response = self.client.post("/api/webhooks/elevenlabs/post-call", content=body,
+                                    headers={"ElevenLabs-Signature": f"t={timestamp},v0={signature}"})
+        self.assertEqual(response.status_code, 200)
+        with sqlite3.connect(core.DB_PATH) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT transcript_text FROM outbound_calls WHERE tenant_id = 1 AND conversation_id = 'conv_new'"
+            ).fetchone(), ("Agente: Buongiorno",))
 
     def test_demo_tool_fails_closed(self):
         url = "/api/tools/inbound-demo/search-knowledge"

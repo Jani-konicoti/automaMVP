@@ -1198,6 +1198,7 @@ function Shell({
               />
             ) : (
               <PresentationPage
+                onVectorPdfUpload={onVectorPdfUpload}
                 agentId={presentationAgentId}
                 elevenLabsConfig={elevenLabsConfig}
                 onAgentChange={setPresentationAgentId}
@@ -1764,6 +1765,7 @@ function CentralinoPage({
               tree={knowledgeTree}
               canManage={canManageKnowledge}
               onTreeChange={onKnowledgeTreeChange}
+              onUpload={onVectorPdfUpload}
               onSetError={onSetError}
             />
           </section>
@@ -1819,6 +1821,7 @@ function CentralinoPage({
           tree={knowledgeTree}
           canManage={canManageKnowledge}
           onTreeChange={onKnowledgeTreeChange}
+          onUpload={onVectorPdfUpload}
           onSetError={onSetError}
         />
       </section>
@@ -3107,6 +3110,7 @@ function VectorSourceSelector({
   onChange,
   onSetError,
   onTreeChange,
+  onUpload,
   selectedSource,
   sources,
   tree,
@@ -3117,6 +3121,7 @@ function VectorSourceSelector({
   onChange: (source: string | null) => void;
   onSetError: (value: string | null) => void;
   onTreeChange: (tree: KnowledgeTree) => void;
+  onUpload: (files: File[], destination?: string | null) => Promise<void>;
   selectedSource: string | null;
   sources: VectorStoreSource[];
   tree: KnowledgeTree;
@@ -3199,6 +3204,13 @@ function VectorSourceSelector({
   };
   const autoScrollTree = (event: React.DragEvent<HTMLDivElement>) => {
     if (!isManaging || !knowledgeTreeRef.current) return;
+    const shelf = (event.target as Element).closest<HTMLElement>(".knowledge-drop-shelf > div");
+    if (shelf) {
+      const bounds = shelf.getBoundingClientRect();
+      if (event.clientX > bounds.right - 36) shelf.scrollLeft += 16;
+      else if (event.clientX < bounds.left + 36) shelf.scrollLeft -= 16;
+      return;
+    }
     const bounds = knowledgeTreeRef.current.getBoundingClientRect();
     const edgeSize = 64;
     if (event.clientY < bounds.top + edgeSize) knowledgeTreeRef.current.scrollBy({ top: -18 });
@@ -3212,7 +3224,31 @@ function VectorSourceSelector({
         {canManage && <button className={`small-button${isManaging ? " primary" : ""}`} type="button" onClick={() => setIsManaging((value) => !value)}><GripVertical size={15} />{isManaging ? "Fine" : "Organizza"}</button>}
       </div>
       <label className="knowledge-tree-search"><Search size={16} /><input aria-label="Cerca nelle fonti" placeholder="Cerca area, modulo o documento..." value={treeQuery} onChange={(event) => setTreeQuery(event.target.value)} />{treeQuery && <button title="Cancella ricerca" type="button" onClick={() => setTreeQuery("")}><X size={14} /></button>}</label>
-      <div className="vector-sources knowledge-tree" ref={knowledgeTreeRef} onDragOver={autoScrollTree}>
+      <div className="vector-sources knowledge-tree" ref={knowledgeTreeRef} onDragOver={autoScrollTree}
+        onDragOverCapture={(event) => {
+          if (isManaging && event.dataTransfer.types.includes("Files")) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+          }
+        }}
+        onDropCapture={async (event) => {
+          const files = Array.from(event.dataTransfer.files);
+          if (!isManaging || files.length === 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setDropTargetAreaId(null);
+          draggedItem.current = null;
+          if (isBusy) return;
+          const destination = (event.target as Element).closest("[data-pdf-destination]")?.getAttribute("data-pdf-destination");
+          if (!destination) { onSetError("Trascina il PDF su un'area o un modulo."); return; }
+          if (files.some((file) => !file.name.toLowerCase().endsWith(".pdf"))) {
+            onSetError("Puoi caricare solo documenti PDF.");
+            return;
+          }
+          setIsBusy(true);
+          try { await onUpload(files, destination === "unassigned" ? null : destination); }
+          finally { setIsBusy(false); }
+        }}>
       {isManaging && tree.areas.length > 0 && <div className="knowledge-drop-shelf">
         <span>Trascina nell'area</span>
         <div>{tree.areas.map((area) => <button
@@ -3242,6 +3278,7 @@ function VectorSourceSelector({
         const areaExpanded = Boolean(normalizedTreeQuery) || expandedAreas.has(area.id);
         return <section
         className={`knowledge-area${dropTargetAreaId === area.id ? " drop-target" : ""}`}
+        data-pdf-destination={`area:${area.id}`}
         draggable={isManaging}
         key={area.id}
         onDragStart={() => { draggedItem.current = { kind: "areas", id: area.id }; }}
@@ -3263,6 +3300,7 @@ function VectorSourceSelector({
             const moduleExpanded = Boolean(normalizedTreeQuery) || expandedModules.has(module.id);
             return <section
             className="knowledge-module"
+            data-pdf-destination={`module:${module.id}`}
             draggable={isManaging}
             key={module.id}
             onDragStart={(event) => { event.stopPropagation(); draggedItem.current = { kind: "modules", id: module.id }; }}
@@ -3272,10 +3310,10 @@ function VectorSourceSelector({
             <header>{isManaging && <GripVertical className="drag-handle" size={15} />}<button className={`knowledge-expand${moduleExpanded ? " expanded" : ""}`} title={moduleExpanded ? "Chiudi modulo" : "Apri modulo"} type="button" onClick={() => toggleExpanded(setExpandedModules, module.id)}><ChevronRight size={15} /></button><label><input checked={selectedSource === `module:${module.id}`} disabled={(originalModule?.documents.length ?? 0) === 0} name={name} type="radio" onChange={() => onChange(`module:${module.id}`)} /><strong>{module.name}</strong><span>{originalModule?.documents.length ?? 0}</span></label>{isManaging && <div className="knowledge-actions"><button title="Rinomina modulo" type="button" onClick={() => setEditor({ kind: "module", id: module.id, parentId: area.id, name: module.name })}><Pencil size={14} /></button><button title="Elimina modulo" type="button" onClick={() => setDeleting({ kind: "module", id: module.id, name: module.name })}><Trash2 size={14} /></button></div>}</header>
             {moduleExpanded && <div className="knowledge-documents">{module.documents.map((document) => { const documentIndex = originalModule?.documents.findIndex((item) => item.id === document.id) ?? 0; return <div className="knowledge-document" draggable={isManaging} key={document.id} onDragStart={(event) => { event.stopPropagation(); draggedItem.current = { kind: "documents", id: document.id }; }} onDragOver={(event) => { if (isManaging) event.preventDefault(); }} onDrop={(event) => { event.stopPropagation(); void moveDragged("documents", module.id, documentIndex); }}>{isManaging && <GripVertical className="drag-handle" size={14} />}<input id={`${name}-document-${document.id}`} checked={selectedSource === `document:${document.id}`} name={name} type="radio" onChange={() => onChange(`document:${document.id}`)} /><BookOpen size={15} /><label className="knowledge-document-name" htmlFor={`${name}-document-${document.id}`}><strong>{document.source}</strong><small>{document.chunks} chunk</small></label>{isManaging && <button className="icon-button danger" title="Elimina documento" aria-label={`Elimina ${document.source}`} type="button" disabled={isBusy} onClick={() => setDeleting({ kind: "document", id: document.id, name: document.source })}><Trash2 size={15} /></button>}</div>; })}</div>}
           </section>; })}
-          {area.modules.length === 0 && <p className="knowledge-empty">{isManaging ? "Trascina qui un documento oppure crea un modulo." : "Nessun modulo in quest'area."}</p>}
+          {area.modules.length === 0 && <p className="knowledge-empty">{isManaging ? "Trascina qui un PDF oppure crea un modulo." : "Nessun modulo in quest'area."}</p>}
         </div>}
       </section>; })}
-      {visibleUnassignedDocuments.length > 0 && <section className="knowledge-unassigned" onDragOver={(event) => { if (isManaging) event.preventDefault(); }} onDrop={() => void moveDragged("documents", null, tree.unassigned_documents.length)}><header><button className={`knowledge-expand${unassignedExpanded || normalizedTreeQuery ? " expanded" : ""}`} title={unassignedExpanded ? "Chiudi documenti" : "Apri documenti"} type="button" onClick={() => setUnassignedExpanded((value) => !value)}><ChevronRight size={16} /></button><strong>Non organizzati</strong><span>{tree.unassigned_documents.length}</span></header>{(unassignedExpanded || Boolean(normalizedTreeQuery)) && visibleUnassignedDocuments.map((document) => { const index = tree.unassigned_documents.findIndex((item) => item.id === document.id); return <div className="knowledge-document" draggable={isManaging} key={document.id} onDragStart={() => { draggedItem.current = { kind: "documents", id: document.id }; }} onDragOver={(event) => { if (isManaging) event.preventDefault(); }} onDrop={(event) => { event.stopPropagation(); void moveDragged("documents", null, index); }}>{isManaging && <GripVertical className="drag-handle" size={14} />}<input id={`${name}-document-${document.id}`} checked={selectedSource === `document:${document.id}`} name={name} type="radio" onChange={() => onChange(`document:${document.id}`)} /><BookOpen size={15} /><label className="knowledge-document-name" htmlFor={`${name}-document-${document.id}`}><strong>{document.source}</strong><small>{document.chunks} chunk</small></label>{isManaging && <button className="icon-button danger" title="Elimina documento" aria-label={`Elimina ${document.source}`} type="button" disabled={isBusy} onClick={() => setDeleting({ kind: "document", id: document.id, name: document.source })}><Trash2 size={15} /></button>}</div>; })}</section>}
+      {visibleUnassignedDocuments.length > 0 && <section className="knowledge-unassigned" data-pdf-destination="unassigned" onDragOver={(event) => { if (isManaging) event.preventDefault(); }} onDrop={() => void moveDragged("documents", null, tree.unassigned_documents.length)}><header><button className={`knowledge-expand${unassignedExpanded || normalizedTreeQuery ? " expanded" : ""}`} title={unassignedExpanded ? "Chiudi documenti" : "Apri documenti"} type="button" onClick={() => setUnassignedExpanded((value) => !value)}><ChevronRight size={16} /></button><strong>Non organizzati</strong><span>{tree.unassigned_documents.length}</span></header>{(unassignedExpanded || Boolean(normalizedTreeQuery)) && visibleUnassignedDocuments.map((document) => { const index = tree.unassigned_documents.findIndex((item) => item.id === document.id); return <div className="knowledge-document" draggable={isManaging} key={document.id} onDragStart={() => { draggedItem.current = { kind: "documents", id: document.id }; }} onDragOver={(event) => { if (isManaging) event.preventDefault(); }} onDrop={(event) => { event.stopPropagation(); void moveDragged("documents", null, index); }}>{isManaging && <GripVertical className="drag-handle" size={14} />}<input id={`${name}-document-${document.id}`} checked={selectedSource === `document:${document.id}`} name={name} type="radio" onChange={() => onChange(`document:${document.id}`)} /><BookOpen size={15} /><label className="knowledge-document-name" htmlFor={`${name}-document-${document.id}`}><strong>{document.source}</strong><small>{document.chunks} chunk</small></label>{isManaging && <button className="icon-button danger" title="Elimina documento" aria-label={`Elimina ${document.source}`} type="button" disabled={isBusy} onClick={() => setDeleting({ kind: "document", id: document.id, name: document.source })}><Trash2 size={15} /></button>}</div>; })}</section>}
       {normalizedTreeQuery && visibleAreas.length === 0 && visibleUnassignedDocuments.length === 0 && <p className="knowledge-empty standalone">Nessuna fonte trovata.</p>}
       {tree.areas.length === 0 && tree.unassigned_documents.length === 0 && sources.length === 0 && <p className="knowledge-empty standalone">Nessun documento indicizzato.</p>}
       </div>
@@ -3510,6 +3548,7 @@ function PresentationPage({
   knowledgeTree,
   canManageKnowledge,
   onKnowledgeTreeChange,
+  onVectorPdfUpload,
 }: {
   agentId: string | null;
   elevenLabsConfig: ElevenLabsConfig;
@@ -3525,6 +3564,7 @@ function PresentationPage({
   knowledgeTree: KnowledgeTree;
   canManageKnowledge: boolean;
   onKnowledgeTreeChange: (tree: KnowledgeTree) => void;
+  onVectorPdfUpload: (files: File[], destination?: string | null) => Promise<void>;
 }) {
   const selectedAgent = elevenLabsConfig.agents.find(
     (agent) => agent.agent_id === agentId,
@@ -3560,6 +3600,7 @@ function PresentationPage({
           tree={knowledgeTree}
           canManage={canManageKnowledge}
           onTreeChange={onKnowledgeTreeChange}
+          onUpload={onVectorPdfUpload}
           onSetError={onSetError}
         />
 

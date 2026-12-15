@@ -5116,6 +5116,22 @@ async def receive_elevenlabs_post_call(request: Request) -> dict[str, str]:
             """,
             (conversation_id,),
         ).fetchone()
+        # Source resolution can initialize storage on a separate connection.
+        usage_channel = "outbound" if existing else usage_channel_for_agent(agent_id)
+        metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+        metadata_started = metadata.get("start_time_unix_secs")
+        if existing:
+            usage_started_at = existing["created_at"]
+            usage_source = existing["source"]
+            usage_operator_username = existing["operator_username"]
+        elif isinstance(metadata_started, (int, float)):
+            usage_started_at = datetime.utcfromtimestamp(metadata_started).isoformat(timespec="seconds") + "Z"
+            usage_source = resolve_tool_source(conversation_id, agent_id, None)
+            usage_operator_username = None
+        else:
+            usage_started_at = now
+            usage_source = resolve_tool_source(conversation_id, agent_id, None)
+            usage_operator_username = None
         if existing:
             conn.execute(
                 """
@@ -5186,21 +5202,6 @@ async def receive_elevenlabs_post_call(request: Request) -> dict[str, str]:
                     tenant_id(),
                 ),
             )
-        usage_channel = "outbound" if existing else usage_channel_for_agent(agent_id)
-        metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
-        metadata_started = metadata.get("start_time_unix_secs")
-        if existing:
-            usage_started_at = existing["created_at"]
-            usage_source = existing["source"]
-            usage_operator_username = existing["operator_username"]
-        elif isinstance(metadata_started, (int, float)):
-            usage_started_at = datetime.utcfromtimestamp(metadata_started).isoformat(timespec="seconds") + "Z"
-            usage_source = resolve_tool_source(conversation_id, agent_id, None)
-            usage_operator_username = None
-        else:
-            usage_started_at = now
-            usage_source = resolve_tool_source(conversation_id, agent_id, None)
-            usage_operator_username = None
         upsert_usage_event(
             conn,
             channel=usage_channel,
