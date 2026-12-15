@@ -4868,7 +4868,7 @@ def inbound_demo_initiation(
         ).fetchone()
     if contact:
         result["conversation_config_override"] = {
-            "agent": {"first_message": f"Buongiorno, {contact[0]}. Al momento i nostri operatori sono impegnati. Nel frattempo posso rispondere alle sue domande su Centro Paghe"}
+            "agent": {"first_message": f"Buongiorno, {contact[0]}. Al momento i nostri operatori sono impegnati. Nel frattempo posso rispondere alle sue domande su Aquafarma"}
         }
     return result
 
