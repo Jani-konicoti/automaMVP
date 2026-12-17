@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
-import { isEmbeddedPresentation, isPaghePresentation } from "./embeddedPresentation";
+import { isEmbeddedPresentation, isPaghePresentation, pagheUsername } from "./embeddedPresentation";
 import {
   ConversationProvider,
   useConversationControls,
@@ -89,6 +89,7 @@ import {
   deleteOutboundContact,
   deleteUser,
   getCurrentUser,
+  loginPaghe,
   getLatestOutboundCampaign,
   getOutboundCampaignCalls,
   getOutboundCampaignHistory,
@@ -4645,12 +4646,26 @@ function LoginScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUser) =>
 function RootApp() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
+  const [pagheError, setPagheError] = useState<string | null>(null);
 
   useEffect(() => {
-    getCurrentUser().then(setCurrentUser).catch(() => setCurrentUser(null)).finally(() => setIsCheckingSession(false));
+    let active = true;
+    const session = pagheUsername ? loginPaghe(pagheUsername) : getCurrentUser();
+    session.then((user) => {
+      if (active) setCurrentUser(user);
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setCurrentUser(null);
+      if (pagheUsername) setPagheError(error instanceof Error ? error.message : "Accesso Paghe Web non riuscito");
+    }).finally(() => {
+      if (active) setIsCheckingSession(false);
+    });
     const clearSession = () => setCurrentUser(null);
     window.addEventListener("jk-auth-expired", clearSession);
-    return () => window.removeEventListener("jk-auth-expired", clearSession);
+    return () => {
+      active = false;
+      window.removeEventListener("jk-auth-expired", clearSession);
+    };
   }, []);
 
   useEffect(() => {
@@ -4663,6 +4678,11 @@ function RootApp() {
     return <main className="login-page"><Loader2 className="spin" size={28} /></main>;
   }
   if (!currentUser) {
+    if (pagheUsername) {
+      return <main className="embedded-presentation"><section className="embedded-message">
+        <h1>Presentazione Paghe</h1><p>{pagheError ?? "Riapri la presentazione da Paghe Web."}</p>
+      </section></main>;
+    }
     return <div className={isEmbeddedPresentation ? "embedded-login-shell" : undefined}><LoginScreen onAuthenticated={setCurrentUser} /></div>;
   }
   if (isEmbeddedPresentation) {

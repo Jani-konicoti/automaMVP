@@ -1,4 +1,4 @@
-import { isEmbeddedPresentation } from "./embeddedPresentation";
+import { isEmbeddedPresentation, pagheUsername } from "./embeddedPresentation";
 
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ||
@@ -327,6 +327,7 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
     headers: {
       "Content-Type": "application/json",
       ...(selectedTenant ? { "X-Tenant-ID": selectedTenant } : {}),
+      ...(pagheUsername ? { "X-CP-Presentation": "paghe" } : {}),
       ...options?.headers,
     },
     ...options,
@@ -670,6 +671,10 @@ export function login(username: string, password: string) {
     method: "POST",
     body: JSON.stringify({ username, password }),
   });
+}
+
+export function loginPaghe(username: string) {
+  return request<AuthUser>("/api/auth/paghe", { method: "POST", body: JSON.stringify({ username }) });
 }
 
 export function logout() {

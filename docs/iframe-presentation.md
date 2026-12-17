@@ -58,3 +58,19 @@ window.addEventListener("message", (event) => {
   // Aggiornare il modale del plugin in base allo stato ricevuto.
 });
 ```
+## Accesso da Paghe Web
+
+Su una rete protetta, Paghe Web puo aprire `/presentazione-paghe?username=maria%40cpweb.it`.
+CP Agents crea o riusa un utente gestito nel tenant principale, senza password
+utilizzabile. Lo username attribuisce gli utilizzi, ma non verifica l'identita.
+Un account ordinario con lo stesso username non viene riutilizzato.
+
+- Prima di abilitare la funzione, limitare l'accesso a CP Agents (compreso
+  `/api/auth/paghe`) alla rete autorizzata. L'allowlist degli iframe non e un
+  controllo di accesso per le richieste dirette.
+- Impostare `PAGHE_AUTO_LOGIN=true` in `.env.production`. Viene usato lo stesso
+  agente di presentazione gia configurato nel tenant principale. Il selettore
+  e la ricerca del client sono limitati alle aree Paghe; eventuali fonti
+  native dell'agente ElevenLabs restano configurate come prima.
+- Mantenere le impostazioni del cookie richieste per l'iframe. Il nome utente
+  e un parametro dichiarato: non usare i log come prova dell'identita.
