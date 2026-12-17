@@ -1,3 +1,5 @@
+import { isEmbeddedPresentation } from "./embeddedPresentation";
+
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ||
   (import.meta.env.DEV
@@ -319,8 +321,7 @@ export type CommercialAccessRequestStatus = {
 };
 
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const embeddedPresentation = window.location.pathname.replace(/\/$/, "") === "/presentazione-cpeople";
-  const selectedTenant = embeddedPresentation ? "1" : localStorage.getItem("cp-agent-tenant-id");
+  const selectedTenant = isEmbeddedPresentation ? "1" : localStorage.getItem("cp-agent-tenant-id");
   const response = await fetch(`${API_BASE_URL}${path}`, {
     credentials: "include",
     headers: {

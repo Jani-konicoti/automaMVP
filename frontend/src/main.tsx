@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
+import { isEmbeddedPresentation, isPaghePresentation } from "./embeddedPresentation";
 import {
   ConversationProvider,
   useConversationControls,
@@ -147,7 +148,6 @@ type NavigationPage = MainTab | "config" | "users" | "tenants" | "usage" | "inbo
 type OutboundSection = "operations" | "test" | "sources" | "appointments" | "events";
 type EmbeddedPresentationState = "idle" | "logged-in" | "pdf-selected" | "active";
 
-const isEmbeddedPresentation = window.location.pathname.replace(/\/$/, "") === "/presentazione-cpeople";
 let lastEmbeddedPresentationMessage = "";
 
 function embeddedParentOrigin() {
@@ -3333,12 +3333,14 @@ type EmbeddedSourceOption = {
 };
 
 function EmbeddedSourcePicker({
+  allowAll = true,
   disabled,
   onChange,
   selectedSource,
   sources,
   tree,
 }: {
+  allowAll?: boolean;
   disabled: boolean;
   onChange: (source: string | null) => void;
   selectedSource: string | null | undefined;
@@ -3426,7 +3428,7 @@ function EmbeddedSourcePicker({
     {isOpen && <div className="embedded-source-popover">
       <label className="embedded-source-search"><Search size={16} /><input ref={searchRef} aria-label="Cerca una fonte" placeholder="Cerca documento, modulo o area..." value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} /></label>
       <div className="embedded-source-results" role="listbox" aria-label="Fonti disponibili">
-        {!normalizedQuery && <button aria-selected={selectedSource === null} className={selectedSource === null ? "selected" : ""} role="option" type="button" onClick={() => selectOption(null)}>
+        {allowAll && !normalizedQuery && <button aria-selected={selectedSource === null} className={selectedSource === null ? "selected" : ""} role="option" type="button" onClick={() => selectOption(null)}>
           <span className="embedded-source-icon all"><Database size={16} /></span><span><strong>Tutte le fonti</strong><small>Usa tutta la documentazione disponibile</small></span>{selectedSource === null && <Check size={16} />}
         </button>}
         {filteredGroups.map((group) => <section className={group.options.some((option) => option.kind === "area") ? "embedded-source-tree-group" : ""} key={group.label}>
@@ -3435,7 +3437,7 @@ function EmbeddedSourcePicker({
             <span className={`embedded-source-icon ${option.kind}`}>{optionIcon(option.kind)}</span><span><strong>{option.label}</strong><small>{option.kind === "area" ? "Area" : option.kind === "module" ? "Modulo" : option.context}</small></span>{selectedSource === option.value && <Check size={16} />}
           </button>)}
         </section>)}
-        {filteredGroups.length === 0 && normalizedQuery && <div className="embedded-source-empty"><Search size={20} /><strong>Nessuna fonte trovata</strong><span>Prova con un nome diverso.</span></div>}
+        {filteredGroups.length === 0 && (normalizedQuery || !allowAll) && <div className="embedded-source-empty"><Search size={20} /><strong>Nessuna fonte trovata</strong>{normalizedQuery && <span>Prova con un nome diverso.</span>}</div>}
       </div>
     </div>}
   </div>;
@@ -3452,10 +3454,13 @@ function EmbeddedPresentationApp({ currentUser, onLogout }: { currentUser: AuthU
 
   useEffect(() => {
     if (!canUsePrincipalTenant) return;
-    Promise.all([getElevenLabsConfig(), getKnowledgeTree(), getVectorStoreSources()])
+    Promise.all([getElevenLabsConfig(), getKnowledgeTree(), isPaghePresentation ? Promise.resolve([]) : getVectorStoreSources()])
       .then(([nextConfig, nextTree, nextSources]) => {
         setConfig(nextConfig);
-        setTree(nextTree);
+        setTree(isPaghePresentation ? {
+          areas: nextTree.areas.filter((area) => ["paghe", "paghe web"].includes(area.name.trim().toLocaleLowerCase("it"))),
+          unassigned_documents: [],
+        } : nextTree);
         setSources(nextSources);
       })
       .catch((loadError) => setError(loadError instanceof Error ? loadError.message : "Caricamento presentazione fallito"));
@@ -3509,7 +3514,7 @@ function EmbeddedPresentationApp({ currentUser, onLogout }: { currentUser: AuthU
       </section>
       <section className="embedded-source-step">
         <div className="embedded-step-heading"><span>1</span><div><strong>Scegli la fonte</strong><small>Seleziona il contenuto da presentare.</small></div></div>
-        <EmbeddedSourcePicker disabled={isActive} onChange={setSelectedSource} selectedSource={selectedSource} sources={sources} tree={tree} />
+        <EmbeddedSourcePicker allowAll={!isPaghePresentation} disabled={isActive} onChange={setSelectedSource} selectedSource={selectedSource} sources={sources} tree={tree} />
       </section>
       {selectedSource !== undefined && config ? <section className="embedded-active-step">
         <div className="embedded-step-heading"><span>2</span><div><strong>{isActive ? "Presentazione in corso" : "Avvia la presentazione"}</strong><small>{selectedLabel}</small></div></div>
