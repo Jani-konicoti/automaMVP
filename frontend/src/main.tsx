@@ -3505,7 +3505,7 @@ function EmbeddedPresentationApp({ currentUser, onLogout }: { currentUser: AuthU
   const presentationAgent = config?.agents.find((agent) => agent.agent_id === presentationAgentId);
   return <ConversationProvider {...providerConfig}>
     <main className="embedded-presentation">
-      <header className="embedded-header"><div><span className="embedded-brand-mark">CP</span><div><strong>CP Agents</strong><small>Presentazione assistita</small></div></div><button className="icon-button" title="Esci" type="button" onClick={() => void onLogout()}><LogOut size={17} /></button></header>
+      <header className="embedded-header"><div><span className="embedded-brand-mark">CP</span><div><strong>CP Agents</strong><small>Presentazione assistita</small></div></div>{!pagheUsername && <button className="icon-button" title="Esci" type="button" onClick={() => void onLogout()}><LogOut size={17} /></button>}</header>
       {error && <div className="error-banner"><span>{error}</span><button type="button" onClick={() => setError(null)}>Chiudi</button></div>}
       <section className="embedded-welcome">
         <strong>Benvenuto in CP Agents!</strong>
