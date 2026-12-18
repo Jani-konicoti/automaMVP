@@ -3459,7 +3459,7 @@ function EmbeddedPresentationApp({ currentUser, onLogout }: { currentUser: AuthU
       .then(([nextConfig, nextTree, nextSources]) => {
         setConfig(nextConfig);
         setTree(isPaghePresentation ? {
-          areas: nextTree.areas.filter((area) => ["paghe", "paghe web"].includes(area.name.trim().toLocaleLowerCase("it"))),
+          areas: nextTree.areas.filter((area) => ["paghe", "note cliente e circolari"].includes(area.name.trim().toLocaleLowerCase("it"))),
           unassigned_documents: [],
         } : nextTree);
         setSources(nextSources);

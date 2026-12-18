@@ -70,7 +70,7 @@ Un account ordinario con lo stesso username non viene riutilizzato.
   controllo di accesso per le richieste dirette.
 - Impostare `PAGHE_AUTO_LOGIN=true` in `.env.production`. Viene usato lo stesso
   agente di presentazione gia configurato nel tenant principale. Il selettore
-  e la ricerca del client sono limitati alle aree Paghe; eventuali fonti
+  e la ricerca del client sono limitati a Paghe e Note cliente e Circolari; eventuali fonti
   native dell'agente ElevenLabs restano configurate come prima.
 - Mantenere le impostazioni del cookie richieste per l'iframe. Il nome utente
   e un parametro dichiarato: non usare i log come prova dell'identita.

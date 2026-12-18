@@ -2146,7 +2146,7 @@ def get_knowledge_tree() -> KnowledgeTree:
 def paghe_knowledge_tree() -> KnowledgeTree:
     tree = get_knowledge_tree()
     return KnowledgeTree(
-        areas=[area for area in tree.areas if area.name.strip().casefold() in {"paghe", "paghe web"}],
+        areas=[area for area in tree.areas if area.name.strip().casefold() in {"paghe", "note cliente e circolari"}],
         unassigned_documents=[],
     )
 

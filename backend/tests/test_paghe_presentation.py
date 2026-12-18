@@ -43,14 +43,14 @@ class PaghePresentationTests(unittest.TestCase):
             areas = [conn.execute(
                 "INSERT INTO knowledge_areas (tenant_id, name, created_at, updated_at) VALUES (1, ?, ?, ?)",
                 (name, now, now),
-            ).lastrowid for name in ("Paghe", "Paghe Web", "CPeople")]
+            ).lastrowid for name in ("Paghe", "Note cliente e Circolari", "Paghe Web", "CPeople")]
         tree = self.client.get("/api/knowledge-tree", headers=self.headers).json()
-        self.assertEqual({area["name"] for area in tree["areas"]}, {"Paghe", "Paghe Web"})
+        self.assertEqual({area["name"] for area in tree["areas"]}, {"Paghe", "Note cliente e Circolari"})
         payload = {"channel": "presentation", "origin": "web", "agent_id": "agent_paghe"}
         self.assertEqual(self.client.post("/api/usage/sessions", headers=self.headers,
                                           json={**payload, "source": f"area:{areas[2]}"}).status_code, 403)
         event = self.client.post("/api/usage/sessions", headers=self.headers,
-                                 json={**payload, "source": f"area:{areas[0]}"})
+                                 json={**payload, "source": f"area:{areas[1]}"})
         self.assertEqual(event.status_code, 200, event.text)
         self.assertEqual(event.json()["operator_username"], "maria@cpweb.it")
         url = f"/api/usage/sessions/{event.json()['id']}"
